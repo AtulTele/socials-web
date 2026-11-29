@@ -28,17 +28,17 @@ A full-stack social media app built with MongoDB, Express, React and Node (TypeS
 - Redis caching and Redis-backed sliding-window rate limiting
 - Docker Compose + nginx setup for deployment
 
-## Tech stack
+## Tech Stack
 
-| Layer    | Tech |
-| -------- | ---- |
+| Layer | Tech |
+| ----- | ---- |
 | Frontend | React 19, Vite, TypeScript, Redux Toolkit, React Router, Tailwind CSS, TipTap, hls.js, react-hook-form + zod |
-| Backend  | Node.js, Express 5, TypeScript, Mongoose, Socket.IO, Redis, Multer, Cloudinary |
-| Infra    | Docker, Docker Compose, nginx |
+| Backend | Node.js, Express 5, TypeScript, Mongoose, Socket.IO, Redis, Multer, Cloudinary |
+| Infrastructure | Docker, Docker Compose, nginx |
 
-## Project structure
+## Project Structure
 
-```
+```text
 backend/    Express API + Socket.IO server (src/controllers, models, routes, middlewares)
 frontend/   React app (src/pages, components, api, store)
 nginx/      nginx config + Dockerfile that builds the frontend and proxies the API
@@ -46,7 +46,7 @@ docker-compose.yml      full stack (production-style)
 docker-compose.dev.yml  only MongoDB + Redis, for local development
 ```
 
-## Running locally
+## Running Locally
 
 ### Prerequisites
 
@@ -74,7 +74,11 @@ npm install
 npm run dev              # http://localhost:4000
 ```
 
-Check it's up: http://localhost:4000/api/v1/test/test-api
+Check it's up:
+
+```text
+http://localhost:4000/api/v1/test/test-api
+```
 
 ### 3. Frontend
 
@@ -86,16 +90,58 @@ npm run dev              # http://localhost:5173
 
 The Vite dev server proxies `/api` and `/socket.io` to the backend on port 4000, so no frontend `.env` is needed. See `frontend/.env.sample` if the backend is hosted on a different domain.
 
-## Running with Docker (full stack)
+## Running with Docker (Full Stack)
+
+Create the backend environment file and fill in the required secrets:
 
 ```bash
-cp backend/.env.sample backend/.env   # fill in secrets
+cp backend/.env.sample backend/.env
+```
+
+Start the application:
+
+```bash
 docker compose up --build
 ```
 
-Open http://localhost. nginx serves the built frontend and proxies the API and websockets to the backend; MongoDB and Redis run as containers.
+Open:
 
-## Environment variables (backend)
+```text
+http://localhost
+```
+
+Nginx serves the built frontend and proxies the API and websockets to the backend. MongoDB and Redis run as containers with persistent Docker volumes.
+
+## DevOps Implementation & Contributions
+
+This repository extends the original SocialSphere application with a hands-on DevOps implementation focused on containerization, deployment, automation, and production-oriented infrastructure.
+
+### Implemented
+
+- Docker containerization for the backend
+- Multi-stage Docker build to optimize the production image
+- Docker Compose orchestration for the application stack
+- MongoDB and Redis container integration
+- Nginx reverse proxy configuration
+- Frontend and backend deployment through Docker
+- Docker networking and persistent volume configuration
+- Environment-based configuration and secret handling
+
+### Planned / In Progress
+
+- GitHub Actions CI/CD pipeline
+- Automated backend and frontend build validation
+- SonarQube code quality analysis
+- Trivy container vulnerability scanning
+- Docker image publishing to Docker Hub
+- Kubernetes deployment
+- Helm charts and Argo CD GitOps deployment
+- Prometheus and Grafana monitoring
+- Alerting and observability
+
+*Note: Planned items will be updated as they are implemented and tested.*
+
+## Environment Variables (Backend)
 
 | Variable | Description |
 | -------- | ----------- |
@@ -107,7 +153,9 @@ Open http://localhost. nginx serves the built frontend and proxies the API and w
 | `REFRESH_TOKEN_SECRET`, `REFRESH_TOKEN_EXPIRY` | Refresh-token JWT settings |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Media uploads |
 
-## API overview
+Never commit real environment files, API keys, passwords, or JWT secrets. Use `.env.sample` files with placeholder values.
+
+## API Overview
 
 All routes are under `/api/v1`:
 
@@ -116,3 +164,20 @@ All routes are under `/api/v1`:
 - `comments` — create, list, delete
 - `likes` — toggle like, list likers
 - `chats` — get/create conversation, send message, messages, mark seen, conversations
+
+## Credits & Acknowledgements
+
+The original SocialSphere application was created by **[AKHIL1633](https://github.com/AKHIL1633)**.
+
+Original repository: [AKHIL1633/socialsphere](https://github.com/AKHIL1633/socialsphere)
+
+Special thanks to the original developer for building the application and making the project available as a reference for learning and further development.
+
+This repository builds upon that original application. The DevOps implementation, deployment configuration, infrastructure work, and additional improvements documented above are my contributions.
+
+The original application and its underlying code remain credited to their respective author. Please refer to the original repository's license for applicable usage and redistribution terms.
+
+---
+
+**Project:** SocialSphere — DevOps Implementation  
+**Focus:** Docker, Docker Compose, Nginx, CI/CD, Kubernetes, and Cloud-Native DevOps
