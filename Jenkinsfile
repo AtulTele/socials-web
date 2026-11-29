@@ -186,7 +186,44 @@ pipeline {
         }
 
         failure {
-            echo 'SocialSphere CI/CD pipeline failed. Check the stage logs.'
+            echo 'SocialSphere CI/CD pipeline failed. Starting AI analysis.'
+
+            script {
+                try {
+                    withCredentials([
+                        usernamePassword(
+                            credentialsId: 'jenkins-api-token',
+                            usernameVariable: 'JENKINS_USER',
+                            passwordVariable: 'JENKINS_TOKEN'
+                        )
+                    ]) {
+                        sh '''
+                            set +x
+                            trap 'rm -f build.log' EXIT
+
+                            INTERNAL_BUILD_URL=$(printf '%s' "$BUILD_URL" |
+                                sed 's#http://localhost:8081/#http://jenkins:8080/#')
+
+                            curl -fsS --max-time 30 \
+                                --user "$JENKINS_USER:$JENKINS_TOKEN" \
+                                "${INTERNAL_BUILD_URL}consoleText" \
+                                -o build.log
+
+                            node ci/ai/analyze-build.js build.log ai-analysis.md
+                        '''
+                    }
+
+                    archiveArtifacts(
+                        artifacts: 'ai-analysis.md',
+                        allowEmptyArchive: true
+                    )
+
+                    echo 'SocialSphere AI failure analysis completed.'
+                } catch (err) {
+                    echo "AI analysis could not be completed: ${err.getMessage()}"
+                    echo 'Original Jenkins build failure remains unchanged.'
+                }
+            }
         }
 
         always {
