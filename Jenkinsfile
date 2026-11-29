@@ -13,6 +13,7 @@ pipeline {
     environment {
         BACKEND_IMAGE = 'socialsphere-backend'
         FRONTEND_IMAGE = 'socialsphere-frontend'
+        DOCKERHUB_USER = 'atultele'
     }
 
     stages {
@@ -74,6 +75,50 @@ pipeline {
                         -f nginx/Dockerfile \
                         .
                 '''
+            }
+        }
+
+        stage('Docker Hub Push') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-creds',
+                        usernameVariable: 'DOCKER_USER',
+                        passwordVariable: 'DOCKER_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set -eu
+
+                        IMAGE_TAG="${BUILD_NUMBER}"
+
+                        echo "$DOCKER_TOKEN" | docker login \
+                            -u "$DOCKER_USER" \
+                            --password-stdin
+
+                        trap 'docker logout >/dev/null 2>&1 || true' EXIT
+
+                        echo "Tagging backend image..."
+                        docker tag \
+                            "${BACKEND_IMAGE}:${IMAGE_TAG}" \
+                            "${DOCKER_USER}/${BACKEND_IMAGE}:${IMAGE_TAG}"
+
+                        echo "Tagging frontend image..."
+                        docker tag \
+                            "${FRONTEND_IMAGE}:${IMAGE_TAG}" \
+                            "${DOCKER_USER}/${FRONTEND_IMAGE}:${IMAGE_TAG}"
+
+                        echo "Pushing backend image..."
+                        docker push \
+                            "${DOCKER_USER}/${BACKEND_IMAGE}:${IMAGE_TAG}"
+
+                        echo "Pushing frontend image..."
+                        docker push \
+                            "${DOCKER_USER}/${FRONTEND_IMAGE}:${IMAGE_TAG}"
+
+                        echo "Both images pushed successfully."
+                    '''
+                }
             }
         }
     }
