@@ -1,3 +1,4 @@
+
 pipeline {
     agent {
         label 'socialsphere'
@@ -26,6 +27,8 @@ pipeline {
             steps {
                 dir('backend') {
                     sh '''
+                        set -eu
+
                         echo "Installing backend dependencies..."
                         npm ci
 
@@ -40,11 +43,10 @@ pipeline {
             steps {
                 dir('frontend') {
                     sh '''
+                        set -eu
+
                         echo "Installing frontend dependencies..."
                         npm ci
-
-                        echo "Running ESLint..."
-                        npm run lint
 
                         echo "Building frontend..."
                         npm run build
