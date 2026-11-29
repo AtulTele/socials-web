@@ -17,6 +17,10 @@ pipeline {
     }
 
     stages {
+
+        // ==========================================
+        // 1. CHECKOUT
+        // ==========================================
         stage('Checkout') {
             steps {
                 checkout scm
@@ -24,6 +28,9 @@ pipeline {
             }
         }
 
+        // ==========================================
+        // 2. BACKEND CI
+        // ==========================================
         stage('Backend CI') {
             steps {
                 dir('backend') {
@@ -40,6 +47,9 @@ pipeline {
             }
         }
 
+        // ==========================================
+        // 3. FRONTEND CI
+        // ==========================================
         stage('Frontend CI') {
             steps {
                 dir('frontend') {
@@ -56,6 +66,9 @@ pipeline {
             }
         }
 
+        // ==========================================
+        // 4. DOCKER BUILD
+        // ==========================================
         stage('Docker Build') {
             steps {
                 sh '''
@@ -74,10 +87,15 @@ pipeline {
                         -t "${FRONTEND_IMAGE}:${IMAGE_TAG}" \
                         -f nginx/Dockerfile \
                         .
+
+                    echo "Docker images built successfully."
                 '''
             }
         }
 
+        // ==========================================
+        // 5. DOCKER HUB PUSH
+        // ==========================================
         stage('Docker Hub Push') {
             steps {
                 withCredentials([
@@ -121,15 +139,54 @@ pipeline {
                 }
             }
         }
+
+        // ==========================================
+        // 6. DEPLOY TO PRODUCTION
+        // ==========================================
+        stage('Deploy to Production') {
+            steps {
+                withCredentials([
+                    file(
+                        credentialsId: 'socialsphere-backend-env',
+                        variable: 'BACKEND_ENV_FILE'
+                    )
+                ]) {
+                    sh '''
+                        set -eu
+
+                        export IMAGE_TAG="${BUILD_NUMBER}"
+                        export BACKEND_ENV_FILE
+
+                        echo "Validating deployment configuration..."
+                        docker compose -p socialsphere config -q
+
+                        echo "Pulling Docker Hub images..."
+                        docker compose -p socialsphere pull
+
+                        echo "Deploying SocialSphere..."
+                        docker compose -p socialsphere up -d --remove-orphans
+
+                        echo "Checking container status..."
+                        docker compose -p socialsphere ps
+
+                        echo "Production deployment completed."
+                    '''
+                }
+            }
+        }
     }
 
+    // ==========================================
+    // POST BUILD ACTIONS
+    // ==========================================
     post {
         success {
-            echo 'SocialSphere CI pipeline completed successfully.'
+            echo 'SocialSphere CI/CD pipeline completed successfully.'
+            echo 'Docker images built, pushed and deployed.'
         }
 
         failure {
-            echo 'SocialSphere CI pipeline failed. Check the stage logs.'
+            echo 'SocialSphere CI/CD pipeline failed. Check the stage logs.'
         }
 
         always {

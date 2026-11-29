@@ -1,6 +1,7 @@
+
 # ==========================================
 # SocialSphere - Production Docker Compose
-# Using Docker Hub Images
+# Jenkins CI/CD + Docker Hub Deployment
 # ==========================================
 
 services:
@@ -25,10 +26,10 @@ services:
 
   # Node.js Backend
   backend:
-    image: atultele/socialsphere-backend:1.0
+    image: atultele/socialsphere-backend:${IMAGE_TAG:-1.0}
     restart: always
     env_file:
-      - ./backend/.env
+      - ${BACKEND_ENV_FILE:-./backend/.env}
     environment:
       NODE_ENV: production
       MONGO_URI: mongodb://mongo:27017
@@ -44,7 +45,7 @@ services:
 
   # Nginx - Frontend + Reverse Proxy
   nginx:
-    image: atultele/socialsphere-frontend:1.0
+    image: atultele/socialsphere-frontend:${IMAGE_TAG:-1.0}
     restart: unless-stopped
     ports:
       - "8082:80"
