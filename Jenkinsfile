@@ -1,7 +1,7 @@
 
 pipeline {
     agent {
-        label 'socialsphere'
+        label 'socialsphere-v2'
     }
 
     options {
