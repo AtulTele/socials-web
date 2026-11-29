@@ -1,6 +1,6 @@
-
 # ==========================================
 # SocialSphere - Production Docker Compose
+# Using Docker Hub Images
 # ==========================================
 
 services:
@@ -25,9 +25,7 @@ services:
 
   # Node.js Backend
   backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
+    image: atultele/socialsphere-backend:1.0
     restart: always
     env_file:
       - ./backend/.env
@@ -46,9 +44,7 @@ services:
 
   # Nginx - Frontend + Reverse Proxy
   nginx:
-    build:
-      context: .
-      dockerfile: nginx/Dockerfile
+    image: atultele/socialsphere-frontend:1.0
     restart: unless-stopped
     ports:
       - "8082:80"
