@@ -1,28 +1,38 @@
-# Full stack: MongoDB + Redis + backend + nginx (serves the built frontend
-# and proxies /api and /socket.io to the backend).
-# Usage: cp backend/.env.sample backend/.env  (fill in secrets), then
-#        docker compose up --build   ->  http://localhost
+
+# ==========================================
+# SocialSphere - Production Docker Compose
+# ==========================================
 
 services:
+
+  # MongoDB Database
   mongo:
     image: mongo:7
     restart: always
     volumes:
       - mongo_data:/data/db
+    networks:
+      - socialsphere-network
 
+  # Redis Cache
   redis:
     image: redis:7
     restart: always
     volumes:
       - redis_data:/data
+    networks:
+      - socialsphere-network
 
+  # Node.js Backend
   backend:
-    build: ./backend
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
     restart: always
     env_file:
       - ./backend/.env
     environment:
-      # override the localhost values from .env with the compose service names
+      NODE_ENV: production
       MONGO_URI: mongodb://mongo:27017
       REDIS_URL: redis://redis:6379
       PORT: "4000"
@@ -31,17 +41,28 @@ services:
       - redis
     expose:
       - "4000"
+    networks:
+      - socialsphere-network
 
+  # Nginx - Frontend + Reverse Proxy
   nginx:
     build:
       context: .
       dockerfile: nginx/Dockerfile
     restart: unless-stopped
     ports:
-      - "80:80"
+      - "8082:80"
     depends_on:
       - backend
+    networks:
+      - socialsphere-network
 
+# Persistent Storage
 volumes:
   mongo_data:
   redis_data:
+
+# Application Network
+networks:
+  socialsphere-network:
+    driver: bridge
