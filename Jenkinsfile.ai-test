@@ -1,0 +1,91 @@
+
+pipeline {
+    agent {
+        label 'socialsphere-v2'
+    }
+
+    options {
+        timestamps()
+        timeout(time: 15, unit: 'MINUTES')
+        skipDefaultCheckout(true)
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+                echo 'AI test pipeline source checked out.'
+            }
+        }
+
+        stage('Analyzer Unit Tests') {
+            steps {
+                sh '''
+                    set -eu
+                    node --check ci/ai/analyze-build.js
+                    node --test ci/ai/tests/validate-ai.test.js
+                '''
+            }
+        }
+
+        stage('Controlled Failure Test') {
+            steps {
+                sh '''
+                    echo "Starting harmless controlled failure test."
+                    echo "Error: Cannot find module 'express'"
+                    exit 1
+                '''
+            }
+        }
+    }
+
+    post {
+        failure {
+            echo 'Controlled failure detected. Running AI analysis.'
+
+            script {
+                try {
+                    withCredentials([
+                        usernamePassword(
+                            credentialsId: 'jenkins-api-token',
+                            usernameVariable: 'JENKINS_USER',
+                            passwordVariable: 'JENKINS_TOKEN'
+                        )
+                    ]) {
+                        sh '''
+                            set +x
+
+                            INTERNAL_BUILD_URL=$(printf '%s' "$BUILD_URL" |
+                                sed 's#http://localhost:8081/#http://jenkins:8080/#')
+
+                            curl -fsS --max-time 30 \
+                                --user "$JENKINS_USER:$JENKINS_TOKEN" \
+                                "${INTERNAL_BUILD_URL}consoleText" \
+                                -o build.log
+
+                            AI_OPENAI_ENABLED=false \
+                                node ci/ai/analyze-build.js \
+                                build.log ai-analysis.md
+
+                            rm -f build.log
+                        '''
+                    }
+
+                    archiveArtifacts(
+                        artifacts: 'ai-analysis.md',
+                        allowEmptyArchive: false
+                    )
+
+                    echo 'AI failure analysis archived successfully.'
+                } catch (err) {
+                    echo "AI analysis failed: ${err.getMessage()}"
+                    echo 'The original test failure remains unchanged.'
+                }
+            }
+        }
+
+        always {
+            echo 'AI test pipeline finished.'
+        }
+    }
+}
