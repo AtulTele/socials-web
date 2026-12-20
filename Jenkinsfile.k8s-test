@@ -203,7 +203,7 @@ pipeline {
 
                         echo "Checking Kubernetes connectivity..."
 
-                        kubectl get namespace "$K8S_NAMESPACE"
+                        kubectl get deployments backend frontend -n "$K8S_NAMESPACE"
 
                         echo "Validating rendered manifests against Kubernetes..."
 
