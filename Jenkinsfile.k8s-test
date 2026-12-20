@@ -1,0 +1,173 @@
+pipeline {
+    agent {
+        label 'socialsphere-k8s'
+    }
+
+    options {
+        timestamps()
+        timeout(time: 30, unit: 'MINUTES')
+        skipDefaultCheckout(true)
+        disableConcurrentBuilds()
+    }
+
+    environment {
+        BACKEND_IMAGE = 'socialsphere-backend'
+        FRONTEND_IMAGE = 'socialsphere-frontend'
+        DOCKERHUB_NAMESPACE = 'atultele'
+        K8S_NAMESPACE = 'socialsphere'
+    }
+
+    stages {
+
+        stage('Checkout') {
+            steps {
+                checkout scm
+
+                script {
+                    env.IMAGE_TAG = sh(
+                        script: 'git rev-parse --short=12 HEAD',
+                        returnStdout: true
+                    ).trim()
+                }
+
+                echo "Deployment image tag: ${IMAGE_TAG}"
+            }
+        }
+
+        stage('Backend CI') {
+            steps {
+                dir('backend') {
+                    sh '''
+                        set -eu
+                        npm ci
+                        npm run build
+                    '''
+                }
+            }
+        }
+
+        stage('Frontend CI') {
+            steps {
+                dir('frontend') {
+                    sh '''
+                        set -eu
+                        npm ci
+                        npm run build
+                    '''
+                }
+            }
+        }
+
+        stage('Docker Build') {
+            steps {
+                sh '''
+                    set -eu
+
+                    docker build \
+                        -t "${DOCKERHUB_NAMESPACE}/${BACKEND_IMAGE}:${IMAGE_TAG}" \
+                        -f backend/Dockerfile \
+                        backend
+
+                    docker build \
+                        -t "${DOCKERHUB_NAMESPACE}/${FRONTEND_IMAGE}:${IMAGE_TAG}" \
+                        -f nginx/Dockerfile \
+                        .
+                '''
+            }
+        }
+
+        stage('Docker Hub Push') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-creds',
+                        usernameVariable: 'DOCKER_USER',
+                        passwordVariable: 'DOCKER_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set -eu
+                        set +x
+
+                        if [ "$DOCKER_USER" != "$DOCKERHUB_NAMESPACE" ]; then
+                            echo "ERROR: Docker Hub username does not match the configured image namespace."
+                            exit 1
+                        fi
+
+                        echo "$DOCKER_TOKEN" | docker login \
+                            --username "$DOCKER_USER" \
+                            --password-stdin
+
+                        trap 'docker logout >/dev/null 2>&1 || true' EXIT
+
+                        docker push \
+                            "${DOCKER_USER}/${BACKEND_IMAGE}:${IMAGE_TAG}"
+
+                        docker push \
+                            "${DOCKER_USER}/${FRONTEND_IMAGE}:${IMAGE_TAG}"
+                    '''
+                }
+            }
+        }
+
+        stage('Kubernetes Deployment') {
+            steps {
+                withCredentials([
+                    file(
+                        credentialsId: 'socialsphere-kubeconfig',
+                        variable: 'KUBECONFIG_FILE'
+                    )
+                ]) {
+                    sh '''
+                        set -eu
+
+                        export KUBECONFIG="$KUBECONFIG_FILE"
+
+                        echo "Updating backend image..."
+                        kubectl set image \
+                            deployment/backend \
+                            backend="${DOCKERHUB_NAMESPACE}/${BACKEND_IMAGE}:${IMAGE_TAG}" \
+                            -n "$K8S_NAMESPACE"
+
+                        echo "Updating frontend image..."
+                        kubectl set image \
+                            deployment/frontend \
+                            frontend="${DOCKERHUB_NAMESPACE}/${FRONTEND_IMAGE}:${IMAGE_TAG}" \
+                            -n "$K8S_NAMESPACE"
+
+                        echo "Waiting for backend rollout..."
+                        kubectl rollout status \
+                            deployment/backend \
+                            -n "$K8S_NAMESPACE" \
+                            --timeout=180s
+
+                        echo "Waiting for frontend rollout..."
+                        kubectl rollout status \
+                            deployment/frontend \
+                            -n "$K8S_NAMESPACE" \
+                            --timeout=180s
+
+                        echo "Final deployment status:"
+                        kubectl get deployments \
+                            backend frontend \
+                            -n "$K8S_NAMESPACE"
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'SocialSphere Kubernetes test deployment completed successfully.'
+        }
+
+        failure {
+            echo 'SocialSphere Kubernetes test deployment failed.'
+        }
+
+        always {
+            echo 'Kubernetes test pipeline finished.'
+        }
+    }
+}
