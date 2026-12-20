@@ -1,0 +1,45 @@
+namespace: socialsphere
+
+backend:
+  replicaCount: 1
+  image:
+    repository: atultele/socialsphere-backend
+    tag: "6b838e607a42"
+    pullPolicy: IfNotPresent
+  service:
+    port: 4000
+
+frontend:
+  replicaCount: 1
+  image:
+    repository: atultele/socialsphere-frontend
+    tag: "6b838e607a42"
+    pullPolicy: IfNotPresent
+  service:
+    port: 80
+
+mongodb:
+  enabled: true
+  image: mongo:7
+  storage: 2Gi
+
+redis:
+  enabled: true
+  image: redis:7
+  storage: 1Gi
+
+ingress:
+  enabled: true
+  className: traefik
+  host: socialsphere.local
+
+backendConfig:
+  NODE_ENV: "production"
+  PORT: "4000"
+  MONGO_URI: "mongodb://mongodb:27017"
+  DB_NAME: "mernsocialmedia"
+  REDIS_URL: "redis://redis:6379"
+  ACCESS_TOKEN_EXPIRY: "1d"
+  REFRESH_TOKEN_EXPIRY: "10d"
+  CLOUDINARY_CLOUD_NAME: "p31g9njr"
+  CORS_ORIGIN: "http://localhost:8080"

@@ -1,3 +1,4 @@
+
 pipeline {
     agent {
         label 'socialsphere-k8s'
@@ -15,6 +16,10 @@ pipeline {
         FRONTEND_IMAGE = 'socialsphere-frontend'
         DOCKERHUB_NAMESPACE = 'atultele'
         K8S_NAMESPACE = 'socialsphere'
+
+        HELM_VERSION = 'v3.19.0'
+        HELM_BIN = "${WORKSPACE}/.tools/helm"
+        RENDERED_MANIFEST = "${WORKSPACE}/socialsphere-rendered.yaml"
     }
 
     stages {
@@ -90,7 +95,7 @@ pipeline {
                         set +x
 
                         if [ "$DOCKER_USER" != "$DOCKERHUB_NAMESPACE" ]; then
-                            echo "ERROR: Docker Hub username does not match the configured image namespace."
+                            echo "ERROR: Docker Hub username does not match configured namespace."
                             exit 1
                         fi
 
@@ -110,6 +115,79 @@ pipeline {
             }
         }
 
+        stage('Install Helm CLI') {
+            steps {
+                sh '''
+                    set -eu
+
+                    mkdir -p .tools
+                    mkdir -p .helm-download
+
+                    ARCHIVE="helm-${HELM_VERSION}-linux-amd64.tar.gz"
+                    BASE_URL="https://get.helm.sh"
+
+                    echo "Downloading Helm ${HELM_VERSION}..."
+
+                    curl -fsSLo ".helm-download/${ARCHIVE}" \
+                        "${BASE_URL}/${ARCHIVE}"
+
+                    curl -fsSLo ".helm-download/${ARCHIVE}.sha256sum" \
+                        "${BASE_URL}/${ARCHIVE}.sha256sum"
+
+                    echo "Verifying Helm archive checksum..."
+
+                    (
+                        cd .helm-download
+                        sha256sum --check "${ARCHIVE}.sha256sum"
+                    )
+
+                    tar -xzf ".helm-download/${ARCHIVE}" \
+                        -C .helm-download
+
+                    install -m 0755 \
+                        .helm-download/linux-amd64/helm \
+                        "$HELM_BIN"
+
+                    "$HELM_BIN" version --short
+
+                    rm -rf .helm-download
+                '''
+            }
+        }
+
+        stage('Helm Chart Validation') {
+            steps {
+                sh '''
+                    set -eu
+
+                    echo "Validating SocialSphere Helm chart..."
+
+                    "$HELM_BIN" lint ./helm/socialsphere
+
+                    echo "Rendering Helm chart with current image tag..."
+
+                    "$HELM_BIN" template socialsphere \
+                        ./helm/socialsphere \
+                        --namespace "$K8S_NAMESPACE" \
+                        --set backend.image.tag="$IMAGE_TAG" \
+                        --set frontend.image.tag="$IMAGE_TAG" \
+                        > "$RENDERED_MANIFEST"
+
+                    echo "Checking rendered image references..."
+
+                    grep -F \
+                        "image: \\"${DOCKERHUB_NAMESPACE}/${BACKEND_IMAGE}:${IMAGE_TAG}\\"" \
+                        "$RENDERED_MANIFEST"
+
+                    grep -F \
+                        "image: \\"${DOCKERHUB_NAMESPACE}/${FRONTEND_IMAGE}:${IMAGE_TAG}\\"" \
+                        "$RENDERED_MANIFEST"
+
+                    echo "Helm rendering completed."
+                '''
+            }
+        }
+
         stage('Kubernetes Deployment') {
             steps {
                 withCredentials([
@@ -123,34 +201,79 @@ pipeline {
 
                         export KUBECONFIG="$KUBECONFIG_FILE"
 
-                        echo "Updating backend image..."
-                        kubectl set image \
-                            deployment/backend \
-                            backend="${DOCKERHUB_NAMESPACE}/${BACKEND_IMAGE}:${IMAGE_TAG}" \
-                            -n "$K8S_NAMESPACE"
+                        echo "Checking Kubernetes connectivity..."
 
-                        echo "Updating frontend image..."
-                        kubectl set image \
-                            deployment/frontend \
-                            frontend="${DOCKERHUB_NAMESPACE}/${FRONTEND_IMAGE}:${IMAGE_TAG}" \
+                        kubectl get namespace "$K8S_NAMESPACE"
+
+                        echo "Validating rendered manifests against Kubernetes..."
+
+                        kubectl apply \
+                            --dry-run=server \
+                            -f "$RENDERED_MANIFEST"
+
+                        echo "Applying Helm-rendered manifests..."
+
+                        kubectl apply \
+                            -f "$RENDERED_MANIFEST" \
                             -n "$K8S_NAMESPACE"
 
                         echo "Waiting for backend rollout..."
+
                         kubectl rollout status \
                             deployment/backend \
                             -n "$K8S_NAMESPACE" \
                             --timeout=180s
 
                         echo "Waiting for frontend rollout..."
+
                         kubectl rollout status \
                             deployment/frontend \
                             -n "$K8S_NAMESPACE" \
                             --timeout=180s
 
+                        echo "Verifying deployed backend image..."
+
+                        ACTUAL_BACKEND_IMAGE=$(
+                            kubectl get deployment backend \
+                                -n "$K8S_NAMESPACE" \
+                                -o jsonpath='{.spec.template.spec.containers[?(@.name=="backend")].image}'
+                        )
+
+                        EXPECTED_BACKEND_IMAGE="${DOCKERHUB_NAMESPACE}/${BACKEND_IMAGE}:${IMAGE_TAG}"
+
+                        if [ "$ACTUAL_BACKEND_IMAGE" != "$EXPECTED_BACKEND_IMAGE" ]; then
+                            echo "ERROR: Backend image verification failed."
+                            exit 1
+                        fi
+
+                        echo "Verifying deployed frontend image..."
+
+                        ACTUAL_FRONTEND_IMAGE=$(
+                            kubectl get deployment frontend \
+                                -n "$K8S_NAMESPACE" \
+                                -o jsonpath='{.spec.template.spec.containers[?(@.name=="frontend")].image}'
+                        )
+
+                        EXPECTED_FRONTEND_IMAGE="${DOCKERHUB_NAMESPACE}/${FRONTEND_IMAGE}:${IMAGE_TAG}"
+
+                        if [ "$ACTUAL_FRONTEND_IMAGE" != "$EXPECTED_FRONTEND_IMAGE" ]; then
+                            echo "ERROR: Frontend image verification failed."
+                            exit 1
+                        fi
+
                         echo "Final deployment status:"
+
                         kubectl get deployments \
                             backend frontend \
                             -n "$K8S_NAMESPACE"
+
+                        echo "Final application services:"
+
+                        kubectl get services \
+                            backend frontend \
+                            -n "$K8S_NAMESPACE"
+
+                        echo "Helm-rendered Kubernetes deployment completed."
                     '''
                 }
             }
@@ -159,15 +282,15 @@ pipeline {
 
     post {
         success {
-            echo 'SocialSphere Kubernetes test deployment completed successfully.'
+            echo 'SocialSphere Helm-rendered Kubernetes deployment completed successfully.'
         }
 
         failure {
-            echo 'SocialSphere Kubernetes test deployment failed.'
+            echo 'SocialSphere Helm-rendered Kubernetes deployment failed.'
         }
 
         always {
-            echo 'Kubernetes test pipeline finished.'
+            echo 'SocialSphere Kubernetes test pipeline finished.'
         }
     }
 }

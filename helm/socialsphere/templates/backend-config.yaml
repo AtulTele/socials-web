@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backend-config
+  namespace: {{ .Values.namespace }}
+data:
+{{- range $key, $value := .Values.backendConfig }}
+  {{ $key }}: {{ $value | quote }}
+{{- end }}
